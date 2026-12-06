@@ -1,4 +1,4 @@
-name: Build APK
+name: APK Oluştur
 
 on:
   workflow_dispatch:
@@ -24,7 +24,8 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
+      - name: SDK lisansları
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:
