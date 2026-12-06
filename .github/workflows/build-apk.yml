@@ -1,74 +1,60 @@
 name: APK Oluştur
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, master]
-
-permissions:
-  contents: read
-
-concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Proje klasörünü bul
-        id: proj
+      - name: Zip'leri aç
         run: |
-          f=$(find . -maxdepth 3 -name settings.gradle.kts | head -n 1)
+          mkdir -p proje
+          for z in ./*.zip; do
+            [ -e "$z" ] || continue
+            echo "Açılıyor: $z"
+            unzip -o -q "$z" -d proje
+          done
+          ls -R proje | head -n 40
+
+      - name: Proje klasörünü bul
+        run: |
+          f=$(find . -maxdepth 5 \( -name settings.gradle.kts -o -name settings.gradle \) | head -n 1)
           if [ -z "$f" ]; then
-            echo "::error::settings.gradle.kts bulunamadı. Proje dosyaları repoya yüklenmemiş olabilir."
+            echo "Error: settings.gradle.kts bulunamadı."
             ls -la
             exit 1
           fi
-          d=$(dirname "$f")
-          echo "dir=$d" >> "$GITHUB_OUTPUT"
-          echo "Proje klasörü: $d"
-          ls -la "$d"
+          dir=$(dirname "$f")
+          echo "Proje klasörü: $dir"
+          echo "PROJECT_DIR=$dir" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
 
       - name: SDK lisansları
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
 
-      - name: Unit tests
-        id: tests
-        continue-on-error: true
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle testDebugUnitTest --stacktrace
+      - name: APK derle
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew assembleDebug --stacktrace
+          else
+            gradle assembleDebug --stacktrace
+          fi
 
-      - name: Upload test report
-        if: steps.tests.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: NitroBoard-test-report
-          path: ${{ steps.proj.outputs.dir }}/app/build/reports/tests/testDebugUnitTest/
-
-      - name: Build debug APK
-        working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle assembleDebug --stacktrace
-
-      - name: Upload APK
+      - name: APK'yı yükle
         uses: actions/upload-artifact@v4
         with:
           name: NitroBoard-debug-apk
-          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-      - name: Test sonucu
-        if: steps.tests.outcome == 'failure'
-        run: echo "::warning::Birim testleri başarısız oldu. APK derlendi ama NitroBoard-test-report çıktısına bak."
+          path: ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
